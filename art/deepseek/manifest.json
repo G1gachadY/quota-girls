@@ -3,7 +3,9 @@
   "title": "深海鲸歌的寻径者",
   "accent": "#4D6BFE",
   "accent2": "#A9B8FF",
-  "cardFocus": "50% 22%",
-  "heroFocus": "70% 30%",
-  "avatarFocus": "50% 18%"
+  "cardFocus": "50% 30%",
+  "heroFocus": "80% 28%",
+  "avatarFocus": "49% 36%",
+  "cardLowFocus": "45% 30%",
+  "cardEmptyFocus": "52% 28%"
 }
