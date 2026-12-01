@@ -1,0 +1,103 @@
+.wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.caret {
+  margin-left: 3px;
+  font-size: 8px;
+  opacity: 0.7;
+}
+
+.pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: -3px;
+  z-index: 20;
+  width: 240px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--glass-strong);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  font-family: var(--font-cn);
+  letter-spacing: 0;
+}
+
+.head {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--fg-3);
+  margin-bottom: 8px;
+}
+
+.inputRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.05);
+  font-family: var(--font-num);
+  font-size: 12.5px;
+  color: var(--fg);
+  outline: none;
+}
+
+.input:focus {
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.unit {
+  font-size: 12px;
+  color: var(--fg-3);
+}
+
+.inputRow .ok {
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: var(--accent, #3d8bfd);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.inputRow .ok:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 10px;
+}
+
+.chips button {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-family: var(--font-num);
+  font-size: 11px;
+  letter-spacing: 0;
+  color: var(--fg-2);
+}
+
+.chips button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.chips .chipOn {
+  border-color: var(--accent, #3d8bfd);
+  color: var(--fg);
+  background: rgba(255, 255, 255, 0.08);
+}

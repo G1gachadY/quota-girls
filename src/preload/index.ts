@@ -18,7 +18,7 @@ const api: QuotaAPI = {
   getHistory: (platform) => ipcRenderer.invoke('history:get', platform),
   getBalanceHistory: (platform) => ipcRenderer.invoke('balance:history', platform),
   getRaw: (platform) => ipcRenderer.invoke('raw:get', platform),
-  getValue: (platform) => ipcRenderer.invoke('value:get', platform),
+  getValue: (platform, days) => ipcRenderer.invoke('value:get', platform, days),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
 
   getArt: () => ipcRenderer.invoke('art:get'),

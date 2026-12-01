@@ -99,6 +99,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   primaryRule: { claude: 'tightest', codex: 'tightest', antigravity: 'tightest' },
   hidden: [],
   lowBalance: {},
+  valueDays: {},
   displayMode: 'remaining',
   copyStyle: 'game',
   alertThreshold: 20,
@@ -137,6 +138,12 @@ export function normalizeSettings(input: Partial<AppSettings> | undefined): AppS
     if (ids.has(k) && Number.isFinite(n) && n >= 0) lb[k] = Math.min(1e7, n)
   }
   s.lowBalance = lb
+  const vd: Record<string, number> = {}
+  for (const [k, v] of Object.entries(input?.valueDays ?? {})) {
+    const n = Math.round(Number(v))
+    if (ids.has(k) && Number.isFinite(n) && n >= 0) vd[k] = Math.min(365, n)
+  }
+  s.valueDays = vd
   return s
 }
 

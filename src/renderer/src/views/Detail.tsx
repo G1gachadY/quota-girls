@@ -1,9 +1,11 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { balancePercent, formatAgo, formatClock, formatDays, formatMoney, levelOf, remainingOf } from '@shared/quota'
-import type { AppSettings, PlatformId } from '../../../main/providers/types'
+import type { AppSettings, PlatformId, ValueRange } from '../../../main/providers/types'
+import { api } from '../api'
 import { ArtImage } from '../components/ArtImage'
 import { BalanceChart } from '../components/BalanceChart'
+import { DaysPicker } from '../components/DaysPicker'
 import { Bar, Ring, RollingNumber } from '../components/Gauges'
 import { HistoryChart } from '../components/HistoryChart'
 import { IconAlert } from '../components/Icons'
@@ -41,8 +43,9 @@ export function Detail({
 }) {
   const [range, setRange] = useState<'24h' | '7d'>('24h')
   const history = useHistory(v.id, v.snap.fetchedAt)
-  const apiValue = useValue(v.id, v.snap.fetchedAt)
-  const [valueRange, setValueRange] = useState<'session' | 'weekly' | 'month'>('weekly')
+  const customDays = settings.valueDays[v.id] as number | undefined
+  const apiValue = useValue(v.id, v.snap.fetchedAt, customDays)
+  const [valueRange, setValueRange] = useState<ValueRange['id']>('weekly')
   const mode = settings.displayMode
   const bal = v.balance
   const balPct = balancePercent(bal)
@@ -280,7 +283,7 @@ export function Detail({
           en={v.id === 'deepseek' ? 'USAGE & COST' : 'API VALUE'}
           right={
             <div className={s.seg}>
-              {(apiValue?.ranges.map((r) => [r.id, r.short] as const) ??
+              {(apiValue?.ranges.filter((r) => r.id !== 'custom').map((r) => [r.id, r.short] as const) ??
                 ([
                   ['session', '5H'],
                   ['weekly', '本周'],
@@ -291,6 +294,13 @@ export function Detail({
                   {text}
                 </button>
               ))}
+              <DaysPicker
+                days={customDays}
+                active={valueRange === 'custom'}
+                activeClass={s.segOn}
+                onSelect={() => setValueRange('custom')}
+                onChange={(d) => void api.setSettings({ valueDays: { ...settings.valueDays, [v.id]: d } })}
+              />
             </div>
           }
         />

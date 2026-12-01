@@ -2,8 +2,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-/** 只看最近这么久有改动的文件 / 记录 */
-export const RETENTION_MS = 31 * 24 * 3600 * 1000
+/** 只看最近这么久有改动的文件 / 记录（自定义区间最多 365 天，多留一天） */
+export const RETENTION_MS = 366 * 24 * 3600 * 1000
 
 export interface FileCursor {
   size: number

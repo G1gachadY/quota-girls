@@ -3,7 +3,7 @@
  * URL 参数 ?scenario=default | states | low | tight | empty | loading 切换演示状态。
  * 插画取自开发服务器的 /__art/（项目 art/ 目录）。
  */
-import { DEEPSEEK_PRICING_CHECKED_AT, PRICING_CHECKED_AT, aggregateValue, valueRanges } from '@shared/pricing'
+import { DEEPSEEK_PRICING_CHECKED_AT, PRICING_CHECKED_AT, aggregateValue, customRange, valueRanges } from '@shared/pricing'
 import { BUILTIN_IDS, DEFAULT_MANIFESTS, DEFAULT_SETTINGS, balanceStats, isBuiltin, normalizeSettings, platformList } from '@shared/quota'
 import type {
   AppSettings,
@@ -233,7 +233,7 @@ function fakeUsage(p: PlatformId): UsageEvent[] {
   const out: UsageEvent[] = []
   const now = Date.now()
   const step = p === 'antigravity' ? 90 : 18
-  for (let t = now - 30 * 24 * H; t < now; t += (step * 0.3 + rnd() * step) * 60_000) {
+  for (let t = now - 45 * 24 * H; t < now; t += (step * 0.3 + rnd() * step) * 60_000) {
     const hour = new Date(t).getHours()
     if (hour >= 1 && hour < 9) continue
     let r = rnd()
@@ -304,16 +304,21 @@ export function createMockApi(): QuotaAPI {
     getHistory: async (p) => fakeHistory(snaps[p]),
     getBalanceHistory: async (p) => ({ currency: 'CNY', points: snaps[p]?.balance ? fakeBalance(snaps[p].balance!.amount ?? 0) : [] }),
     getRaw: async (p) => [{ label: '假数据（浏览器预览）', at: new Date().toISOString(), body: snaps[p] }],
-    getValue: async (p) => {
+    getValue: async (p, days) => {
       if (p !== 'claude' && p !== 'codex' && p !== 'antigravity' && p !== 'deepseek') return null
       const events = scenario() === 'loading' ? [] : fakeUsage(p)
+      const now = Date.now()
+      const earliest = events[0]?.t ?? null
+      const defs = valueRanges(snaps[p], now)
+      const all = days == null ? defs : [...defs, customRange(days, now, earliest)]
       return {
         platform: p,
         ...SCOPES[p],
-        ranges: valueRanges(snaps[p], Date.now()).map((r) => aggregateValue(events, r, [], p === 'deepseek' ? 'CNY' : 'USD')),
+        ranges: all.map((r) => aggregateValue(events, r, [], p === 'deepseek' ? 'CNY' : 'USD')),
         scannedAt: new Date().toISOString(),
         files: 12,
-        earliest: events[0]?.t ?? null,
+        earliest,
+        earliestLive: earliest,
         pricingCheckedAt: p === 'deepseek' ? DEEPSEEK_PRICING_CHECKED_AT : PRICING_CHECKED_AT
       }
     },

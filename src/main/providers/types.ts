@@ -148,6 +148,8 @@ export interface AppSettings {
   hidden: PlatformId[]
   /** 余额低于该值时提醒（按各平台自己的货币单位），0 = 不提醒 */
   lowBalance: Record<PlatformId, number>
+  /** 详情页自定义统计天数（0 = 全部记录） */
+  valueDays: Record<PlatformId, number>
   /** 默认显示"剩余"（像血条） */
   displayMode: 'remaining' | 'used'
   /** 文案风格：游戏化（体力 / 后回满） ↔ 标准（剩余额度 / 后重置） */
@@ -271,7 +273,7 @@ export interface ValueModelRow {
 }
 
 export interface ValueRange {
-  id: 'session' | 'weekly' | 'month'
+  id: 'session' | 'weekly' | 'month' | 'custom'
   label: string
   /** 切换按钮上的短标签：5H / 本周 / 今天 / 7天 / 30天 */
   short: string
@@ -294,10 +296,12 @@ export interface ValueReport {
   caveat?: string
   ranges: ValueRange[]
   scannedAt: string
-  /** 扫描到的本地记录文件数（近 30 天内有改动的） */
+  /** 扫描到的本地记录文件数 */
   files: number
-  /** 30 天内最早一条记录 */
+  /** 能找到的最早一条记录（本机记录或额度娘存的每日汇总） */
   earliest: number | null
+  /** 本机原始记录里最早一条（Claude Code 默认只保留 30 天） */
+  earliestLive: number | null
   pricingCheckedAt: string
   error?: string
 }
@@ -329,7 +333,8 @@ export interface QuotaAPI {
   getBalanceHistory(platform: PlatformId): Promise<BalanceHistory>
   getRaw(platform: PlatformId): Promise<RawEntry[]>
   /** 按官方 API 定价折算本机记录里的用量 */
-  getValue(platform: PlatformId): Promise<ValueReport | null>
+  /** days：自定义区间天数（0 = 全部记录）；不传则不算自定义区间 */
+  getValue(platform: PlatformId, days?: number): Promise<ValueReport | null>
   setSettings(patch: Partial<AppSettings>): Promise<AppSettings>
 
   getArt(): Promise<ArtState>

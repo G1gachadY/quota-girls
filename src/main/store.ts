@@ -14,7 +14,7 @@ import type {
   PlatformSnapshot
 } from './providers/types'
 
-class JsonFile<T> {
+export class JsonFile<T> {
   data: T
   private timer: NodeJS.Timeout | null = null
 

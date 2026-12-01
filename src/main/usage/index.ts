@@ -5,12 +5,24 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { app } from 'electron'
-import { DEEPSEEK_PRICING_CHECKED_AT, PRICING_CHECKED_AT, aggregateValue, valueRanges, type ModelPrice } from '../../shared/pricing'
+import {
+  DEEPSEEK_PRICING_CHECKED_AT,
+  PRICING_CHECKED_AT,
+  aggregateValue,
+  customRange,
+  dayKey,
+  dayStart,
+  finishRange,
+  rollupEvents,
+  valueRanges,
+  type ModelPrice
+} from '../../shared/pricing'
 import type { PlatformId, PlatformSnapshot, UnitPrice, UsageEvent, ValueReport } from '../providers/types'
 import { errorText } from '../util'
 import { scanAntigravity } from './antigravity'
 import { scanClaudeCode } from './claude-code'
 import { scanCodex } from './codex'
+import { persistDays, storedDays } from './daily'
 import { RETENTION_MS } from './files'
 
 /** 支持等价 API 价值的平台（有本机用量记录） */
@@ -140,20 +152,45 @@ export function isValuePlatform(p: PlatformId): p is ValuePlatform {
   return (VALUE_PLATFORMS as string[]).includes(p)
 }
 
-export async function getValueReport(p: ValuePlatform, snap: PlatformSnapshot | undefined): Promise<ValueReport> {
+/** 扫描本机记录并把已结束的日子存进每日汇总（启动后和每隔几小时在后台跑一次） */
+export async function persistUsage(p: ValuePlatform): Promise<void> {
   const scanned = await scan(p)
-  const r = { ...scanned, events: scanned.events.filter((e) => MODEL_FILTER[p](e.model)) }
+  persistDays(p, scanned.events.filter((e) => MODEL_FILTER[p](e.model)), customPrices(), Date.now())
+}
+
+export async function getValueReport(p: ValuePlatform, snap: PlatformSnapshot | undefined, days?: number): Promise<ValueReport> {
+  const scanned = await scan(p)
+  const events = scanned.events.filter((e) => MODEL_FILTER[p](e.model))
   const now = Date.now()
   const extra = customPrices()
-  const earliest = r.events.reduce<number | null>((m, e) => (m == null || e.t < m ? e.t : m), null)
+  const fallback = p === 'deepseek' ? 'CNY' : 'USD'
+  persistDays(p, events, extra, now)
+
+  const stored = storedDays(p)
+  const keys = Object.keys(stored).sort()
+  const earliestLive = events.reduce<number | null>((m, e) => (m == null || e.t < m ? e.t : m), null)
+  const earliestStored = keys.length ? dayStart(keys[0]) : null
+  const earliest =
+    earliestLive == null ? earliestStored : earliestStored == null ? earliestLive : Math.min(earliestLive, earliestStored)
+
+  const ranges = valueRanges(snap, now).map((range) => aggregateValue(events, range, extra, fallback))
+  if (days != null) {
+    // 自定义区间：今天以前用每日汇总（不少于本机记录），今天用本机记录
+    const def = customRange(days, now, earliest)
+    const today = dayStart(dayKey(now))
+    const parts = keys.filter((k) => dayStart(k) >= def.from && dayStart(k) < today).map((k) => stored[k])
+    parts.push(rollupEvents(events, Math.max(def.from, today), now, extra))
+    ranges.push(finishRange(def, parts, fallback))
+  }
   return {
     platform: p,
     ...SCOPE[p],
-    ranges: valueRanges(snap, now).map((range) => aggregateValue(r.events, range, extra, p === 'deepseek' ? 'CNY' : 'USD')),
-    scannedAt: new Date(r.at).toISOString(),
-    files: r.files,
+    ranges,
+    scannedAt: new Date(scanned.at).toISOString(),
+    files: scanned.files,
     earliest,
+    earliestLive,
     pricingCheckedAt: p === 'deepseek' ? DEEPSEEK_PRICING_CHECKED_AT : PRICING_CHECKED_AT,
-    error: r.error
+    error: scanned.error
   }
 }

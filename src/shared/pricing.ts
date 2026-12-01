@@ -262,32 +262,48 @@ export function totalTokens(e: UsageTokens): number {
   return e.input + e.output + e.cacheRead + e.cacheWrite5m + e.cacheWrite1h
 }
 
-/** 把一批请求按模型汇总并折算 */
-export function aggregateValue(
-  events: UsageEvent[],
-  range: Pick<ValueRange, 'id' | 'label' | 'short' | 'from' | 'to'>,
-  extra: ModelPrice[] = [],
-  /** 没有可计价的请求时用的币种 */
-  fallbackCurrency = 'USD'
-): ValueRange {
-  const rows = new Map<string, ValueModelRow & { lastT: number; longN: number; fastN: number; offN: number }>()
+/** 汇总中间结果的一行（可存盘、可跨天合并） */
+export interface RollupRow {
+  key: string
+  model: string
+  label: string
+  priced: boolean
+  requests: number
+  tokens: UsageTokens
+  cost: UsageTokens & { extra: number }
+  unit?: UnitPrice
+  /** 最近一次请求的时间（决定 unit 取哪一条） */
+  lastT: number
+  longN: number
+  fastN: number
+  offN: number
+}
+
+/** 一段时间内按模型汇总的结果；currency 为 null 表示没有可计价的请求 */
+export interface UsageRollup {
+  currency: string | null
+  rows: RollupRow[]
+}
+
+/** 把 [from, to] 内的请求按模型汇总（不做显示处理） */
+export function rollupEvents(events: UsageEvent[], from: number, to: number, extra: ModelPrice[] = []): UsageRollup {
+  const rows = new Map<string, RollupRow>()
   let currency: string | null = null
   for (const e of events) {
-    if (e.t < range.from || e.t > range.to) continue
+    if (e.t < from || e.t > to) continue
     if (totalTokens(e) === 0) continue
     const entry = findModelPrice(e.model, extra) ?? (e.modelName ? findModelPrice(e.modelName, extra) : null)
     const key = entry ? entry.label : normalizeModel(e.model)
     let row = rows.get(key)
     if (!row) {
       row = {
+        key,
         model: normalizeModel(e.model),
         label: entry?.label ?? e.modelName ?? e.model,
         priced: !!entry,
         requests: 0,
         tokens: zeroTokens(),
         cost: { ...zeroTokens(), extra: 0 },
-        total: 0,
-        notes: [],
         lastT: 0,
         longN: 0,
         fastN: 0,
@@ -310,12 +326,52 @@ export function aggregateValue(
       row.unit = unit
     }
   }
+  return { currency, rows: [...rows.values()] }
+}
+
+export function rollupTokens(r: UsageRollup): number {
+  return r.rows.reduce((s, row) => s + totalTokens(row.tokens), 0)
+}
+
+/** 合并多段汇总（例如多天）并整理成显示用的区间结果 */
+export function finishRange(
+  range: Pick<ValueRange, 'id' | 'label' | 'short' | 'from' | 'to'>,
+  parts: UsageRollup[],
+  fallbackCurrency = 'USD'
+): ValueRange {
+  const rows = new Map<string, RollupRow>()
+  let currency: string | null = null
+  for (const part of parts) {
+    currency ??= part.currency
+    for (const src of part.rows) {
+      const row = rows.get(src.key)
+      if (!row) {
+        rows.set(src.key, { ...src, tokens: { ...src.tokens }, cost: { ...src.cost } })
+        continue
+      }
+      row.requests += src.requests
+      for (const k of TOKEN_KEYS) {
+        row.tokens[k] += src.tokens[k]
+        row.cost[k] += src.cost[k]
+      }
+      row.cost.extra += src.cost.extra
+      row.longN += src.longN
+      row.fastN += src.fastN
+      row.offN += src.offN
+      row.priced ||= src.priced
+      if (src.lastT >= row.lastT && src.unit) {
+        row.lastT = src.lastT
+        row.unit = src.unit
+      }
+    }
+  }
 
   const models: ValueModelRow[] = []
   let total = 0
   let requests = 0
   let unpricedTokens = 0
-  for (const { lastT: _t, longN, fastN, offN, ...row } of rows.values()) {
+  for (const { key: _k, lastT: _t, longN, fastN, offN, ...rest } of rows.values()) {
+    const row: ValueModelRow = { ...rest, total: 0, notes: [] }
     row.total = TOKEN_KEYS.reduce((s, k) => s + row.cost[k], row.cost.extra)
     if (longN) row.notes.push(`${longN} 次请求超过长上下文阈值，按长上下文价`)
     if (fastN) row.notes.push(`${fastN} 次请求为快速模式（价格 ×2）`)
@@ -328,6 +384,17 @@ export function aggregateValue(
   }
   models.sort((a, b) => Number(b.priced) - Number(a.priced) || b.total - a.total || totalTokens(b.tokens) - totalTokens(a.tokens))
   return { ...range, currency: currency ?? fallbackCurrency, total, requests, unpricedTokens, models }
+}
+
+/** 把一批请求按模型汇总并折算 */
+export function aggregateValue(
+  events: UsageEvent[],
+  range: Pick<ValueRange, 'id' | 'label' | 'short' | 'from' | 'to'>,
+  extra: ModelPrice[] = [],
+  /** 没有可计价的请求时用的币种 */
+  fallbackCurrency = 'USD'
+): ValueRange {
+  return finishRange(range, [rollupEvents(events, range.from, range.to, extra)], fallbackCurrency)
 }
 
 const H = 3600 * 1000
@@ -367,6 +434,37 @@ export function valueRanges(snap: PlatformSnapshot | undefined, now: number): Ra
   ]
 }
 
+/** 自定义区间最多多少天（0 表示全部记录） */
+export const MAX_VALUE_DAYS = 365
+
+/** 本地日期 YYYY-MM-DD */
+export function dayKey(t: number): string {
+  const d = new Date(t)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** YYYY-MM-DD 当天 0 点（本地时间） */
+export function dayStart(key: string): number {
+  const [y, m, d] = key.split('-').map(Number)
+  return new Date(y, m - 1, d).getTime()
+}
+
+const md = (t: number) => dayKey(t).slice(5)
+
+/**
+ * 自定义区间：按自然日算，含今天。days = 0 表示全部记录（从 earliest 起）。
+ */
+export function customRange(days: number, now: number, earliest: number | null): RangeDef {
+  const start = new Date(now)
+  start.setHours(0, 0, 0, 0)
+  if (days <= 0) {
+    const from = Math.min(earliest ?? start.getTime(), start.getTime())
+    return { id: 'custom', label: `全部记录 · ${dayKey(from)} 起`, short: '全部', from: dayStart(dayKey(from)), to: now }
+  }
+  start.setDate(start.getDate() - (days - 1))
+  return { id: 'custom', label: `近 ${days} 天 · ${md(start.getTime())} 起`, short: `${days}天`, from: start.getTime(), to: now }
+}
+
 // ───────────────────────── 显示 ─────────────────────────
 
 export function formatTokens(n: number): string {
@@ -377,6 +475,11 @@ export function formatTokens(n: number): string {
 }
 
 const SIGN: Record<string, string> = { USD: '$', CNY: '¥' }
+
+/** 完整 token 数：12,345,678 */
+export function formatTokensFull(n: number): string {
+  return Math.round(n).toLocaleString('en-US')
+}
 
 /** 金额：$12.34 / ¥12.34 / <¥0.01 */
 export function formatCost(v: number, currency = 'USD'): string {

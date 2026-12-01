@@ -64,19 +64,19 @@ export function useHistory(platform: PlatformId, version: string | undefined): H
 }
 
 /** 等价 API 价值：打开详情页和每次刷新快照后重新取（main 里增量扫描，20 秒内复用） */
-export function useValue(platform: PlatformId, version: string | undefined): ValueReport | null {
+export function useValue(platform: PlatformId, version: string | undefined, days?: number): ValueReport | null {
   const [v, setV] = useState<ValueReport | null>(null)
   useEffect(() => {
     let alive = true
     setV((old) => (old?.platform === platform ? old : null))
     api
-      .getValue(platform)
+      .getValue(platform, days)
       .then((r) => alive && setV(r))
       .catch(() => alive && setV(null))
     return () => {
       alive = false
     }
-  }, [platform, version])
+  }, [platform, version, days])
   return v
 }
 

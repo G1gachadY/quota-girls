@@ -13,6 +13,7 @@ import {
   pickPrimary,
   remainingOf
 } from '../shared/quota'
+import { MAX_VALUE_DAYS } from '../shared/pricing'
 import { configureArt, ensureEditableArtDir, getArtState, registerArtProtocol, registerArtScheme, watchArt } from './art'
 import { clearClaudeWeb, hasClaudeWebSession, openClaudeLogin, setClaudeSessionKey } from './claude-web'
 import { checkNotifications } from './notify'
@@ -21,7 +22,8 @@ import type { ActionResult, AppSettings, AppState, PlatformId, PlatformInfo } fr
 import { Scheduler } from './scheduler'
 import { Store } from './store'
 import { hasSecret, setSecret } from './secrets'
-import { getValueReport, isValuePlatform } from './usage'
+import { getValueReport, isValuePlatform, persistUsage } from './usage'
+import { flushDaily } from './usage/daily'
 
 const APP_ID = 'com.quotagirls.app'
 const isDev = !app.isPackaged
@@ -123,7 +125,7 @@ function createMainWindow(show: boolean): BrowserWindow {
     if (show) win.show()
   })
   // 开发调试：QG_CAPTURE=<png 路径> 时，载入 8 秒后把本窗口截成图片（只截本程序自己的窗口）；
-  // QG_CAPTURE_JS=<脚本> 会在截图前 3 秒在页面里执行（比如点开详情页），仅开发时有效
+  // QG_CAPTURE_JS=<脚本> 会在载入 5 秒后在页面里执行（比如点开详情页）；QG_CAPTURE_DELAY 改截图时间（毫秒），仅开发时有效
   const capture = isDev ? process.env.QG_CAPTURE : undefined
   if (capture) {
     win.webContents.once('did-finish-load', () => {
@@ -134,7 +136,7 @@ function createMainWindow(show: boolean): BrowserWindow {
         const img = await win.webContents.capturePage()
         await import('node:fs').then((fs) => fs.promises.writeFile(capture, img.toPNG()))
         console.log('[capture] saved', capture)
-      }, 8000)
+      }, Number(process.env.QG_CAPTURE_DELAY) || 8000)
     })
   }
   win.on('maximize', () => win.webContents.send('win:maximized', true))
@@ -395,9 +397,11 @@ function registerIpc(): void {
   handle('history:get', (p: unknown) => (isPlatform(p) ? store.getHistory(p) : { windows: {} }))
   handle('balance:history', (p: unknown) => (isPlatform(p) ? store.getBalanceHistory(p) : { currency: 'CNY', points: [] }))
   handle('raw:get', (p: unknown) => (isPlatform(p) ? scheduler.raw[p] ?? [] : []))
-  handle('value:get', (p: unknown) =>
-    typeof p === 'string' && isValuePlatform(p) ? getValueReport(p, scheduler.snapshots[p]) : null
-  )
+  handle('value:get', (p: unknown, days: unknown) => {
+    if (typeof p !== 'string' || !isValuePlatform(p)) return null
+    const d = typeof days === 'number' && Number.isInteger(days) && days >= 0 && days <= MAX_VALUE_DAYS ? days : undefined
+    return getValueReport(p, scheduler.snapshots[p], d)
+  })
   handle('platform:set-key', (p: unknown, key: unknown): ActionResult => {
     if (p !== 'deepseek') return { ok: false, message: '这个平台不需要 Key' }
     if (key == null || key === '') {
@@ -510,7 +514,21 @@ app.whenReady().then(() => {
   void refreshClaudeWebFlag()
   applyLoginItem(store.settings.data.launchAtLogin)
   scheduler.start()
+  // 每日用量汇总：启动 1 分钟后和之后每 6 小时在后台存一次（不用打开详情页也会存）
+  setTimeout(persistAllUsage, 60_000)
+  setInterval(persistAllUsage, 6 * 3600_000)
 })
+
+async function persistAllUsage(): Promise<void> {
+  for (const p of visibleIds()) {
+    if (!isValuePlatform(p)) continue
+    try {
+      await persistUsage(p)
+    } catch (e) {
+      console.error('[usage] 每日汇总失败', p, (e as Error).message)
+    }
+  }
+}
 
 app.on('window-all-closed', () => {
   // 常驻托盘：不因窗口全部关闭而退出（关闭按钮行为由 closeToTray 控制）
@@ -520,4 +538,5 @@ app.on('before-quit', () => {
   quitting = true
   scheduler?.stop()
   store?.flush()
+  flushDaily()
 })

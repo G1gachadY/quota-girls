@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
-import { formatCost, formatTokens, formatUnit, totalTokens } from '@shared/pricing'
+import { dayKey, dayStart, formatCost, formatTokensFull, formatUnit, totalTokens } from '@shared/pricing'
 import type { PlatformId, UsageTokens, ValueModelRow, ValueRange, ValueReport } from '../../../main/providers/types'
 import s from './ValuePanel.module.css'
 
@@ -35,6 +35,7 @@ export function ValuePanel({
   const range = report.ranges.find((r) => r.id === rangeId) ?? report.ranges[0]
   const max = Math.max(...range.models.map((m) => m.total), 0)
   const tokens = range.models.reduce((sum, m) => sum + totalTokens(m.tokens), 0)
+  const coverage = coverageNote(report, range, platform)
 
   return (
     <div className={s.box}>
@@ -43,11 +44,13 @@ export function ValuePanel({
         <div className={s.meta}>
           <span>按官方 API 定价折算 · {range.label}</span>
           <span>
-            {range.requests.toLocaleString('en-US')} 次请求 · {formatTokens(tokens)} tokens
-            {range.unpricedTokens > 0 && <> · {formatTokens(range.unpricedTokens)} 无公开定价未计入</>}
+            {range.requests.toLocaleString('en-US')} 次请求 · {formatTokensFull(tokens)} tokens
+            {range.unpricedTokens > 0 && <> · {formatTokensFull(range.unpricedTokens)} 无公开定价未计入</>}
           </span>
         </div>
       </div>
+
+      {coverage && <div className={s.coverage}>{coverage}</div>}
 
       {report.error && <div className={s.error}>{report.error}</div>}
 
@@ -66,7 +69,7 @@ export function ValuePanel({
                   <span className={s.name} title={m.model}>
                     {m.label}
                   </span>
-                  <span className={s.tok}>{formatTokens(totalTokens(m.tokens))}</span>
+                  <span className={s.tok}>{formatTokensFull(totalTokens(m.tokens))}</span>
                   <span className={`${s.cost} ${m.priced ? '' : s.unpriced}`}>{m.priced ? formatCost(m.total, range.currency) : '无公开定价'}</span>
                   <span className={s.share}>
                     <i style={{ width: `${max > 0 && m.priced ? Math.max(2, (m.total / max) * 100) : 0}%` }} />
@@ -101,6 +104,18 @@ export function ValuePanel({
   )
 }
 
+/** 自定义区间早于能找到的最早记录时，说明数据从哪天开始 */
+function coverageNote(report: ValueReport, range: ValueRange, platform: PlatformId): string | null {
+  if (range.id !== 'custom' || report.earliest == null) return null
+  const first = dayStart(dayKey(report.earliest))
+  if (range.from >= first) return null
+  const claude =
+    platform === 'claude' || platform === 'deepseek'
+      ? 'Claude Code 默认只保留约 30 天本机记录，额度娘会每天另存一份用量汇总，之后能看到更久的数据。'
+      : ''
+  return `能找到的最早记录是 ${dayKey(report.earliest)}，更早的没有数据。${claude}`
+}
+
 const LINES: { key: keyof UsageTokens; label: string; claudeLabel?: string }[] = [
   { key: 'input', label: '输入（未命中缓存）' },
   { key: 'output', label: '输出（含思考）' },
@@ -119,7 +134,7 @@ function Breakdown({ m, platform, currency }: { m: ValueModelRow; platform: Plat
           <div key={l.key} className={s.line}>
             <span className={s.lLabel}>{platform === 'claude' && l.claudeLabel ? l.claudeLabel : l.label}</span>
             <span className={s.lCalc}>
-              {formatTokens(m.tokens[l.key])}
+              {formatTokensFull(m.tokens[l.key])}
               {m.priced && m.unit && <> × {formatUnit(m.unit[l.key], currency)}/M</>}
             </span>
             <span className={s.lCost}>{m.priced ? formatCost(m.cost[l.key], currency) : '—'}</span>
